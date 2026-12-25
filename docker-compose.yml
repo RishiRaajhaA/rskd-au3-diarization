@@ -1,0 +1,31 @@
+services:
+  model:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: au3-model-service
+    environment:
+      - ECAPA_SAVEDIR=/app/pretrained_models/ecapa
+      - VAD_CKPT_PATH=/app/checkpoints/tiny_vad.pt
+      - PIPELINE_CFG_PATH=/app/checkpoints/pipeline_config.json
+      - SAMPLES_DIR=/app/samples
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  gateway:
+    image: nginx:alpine
+    container_name: au3-api-gateway
+    ports:
+      - "8000:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./app/static/index.html:/usr/share/nginx/html/index.html:ro
+    depends_on:
+      model:
+        condition: service_healthy
+    restart: unless-stopped

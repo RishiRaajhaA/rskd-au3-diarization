@@ -7,6 +7,7 @@ import os
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -15,7 +16,6 @@ import numpy as np
 import soundfile as sf
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
-from fastapi.staticfiles import StaticFiles
 
 from src.diarizer.embeddings import EcapaEmbedder, MODEL_VERSION as ECAPA_VERSION
 from src.diarizer.pipeline import DiarizationPipeline, PipelineConfig
@@ -32,16 +32,21 @@ MIN_DURATION_S = 0.25
 MAX_FILE_BYTES = 80 * 1024 * 1024  # 80 MB
 TARGET_SR = 16000
 
-app = FastAPI(title="AU-3 Speaker Diarization Service", version="1.0.0")
-
 # Thread-safe in-memory job store + single-worker CPU executor to bound RAM (< 8 GB)
 jobs_lock = threading.Lock()
 jobs: Dict[str, Dict[str, Any]] = {}
-executor = ThreadPoolExecutor(max_workers=1)
+executor: Optional[ThreadPoolExecutor] = None
 
 pipeline: Optional[DiarizationPipeline] = None
 vad_version: str = "unknown"
 startup_error: Optional[str] = None
+
+
+def get_executor() -> ThreadPoolExecutor:
+    global executor
+    if executor is None:
+        executor = ThreadPoolExecutor(max_workers=1)
+    return executor
 
 
 def get_pipeline() -> DiarizationPipeline:
@@ -61,13 +66,21 @@ def get_pipeline() -> DiarizationPipeline:
     return pipeline
 
 
-@app.on_event("startup")
-def _on_startup():
-    global startup_error
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global startup_error, executor
+    executor = ThreadPoolExecutor(max_workers=1)
     try:
         get_pipeline()
     except Exception as exc:  # pragma: no cover
         startup_error = str(exc)
+    yield
+    if executor is not None:
+        executor.shutdown(wait=False)
+        executor = None
+
+
+app = FastAPI(title="AU-3 Speaker Diarization Service", version="1.0.0", lifespan=lifespan)
 
 
 def decode_audio_bytes(raw_bytes: bytes, filename: str) -> tuple[np.ndarray, int, float]:
@@ -202,7 +215,7 @@ async def create_diarize_job(file: UploadFile = File(...)):
             "error": None,
         }
 
-    executor.submit(_run_job, job_id, audio, sr, duration)
+    get_executor().submit(_run_job, job_id, audio, sr, duration)
     return {"job_id": job_id, "status": "queued", "duration_s": round(duration, 2)}
 
 

@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Datasets & caches (do NOT commit full datasets per task rules)
+data/
+hf_cache/
+pretrained_models/
+*.parquet
+*.wav
+*.flac
+*.mp3
+*.ogg
+
+# Keep sample inputs we explicitly allow
+!samples/*.wav
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

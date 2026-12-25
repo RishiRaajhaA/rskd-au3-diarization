@@ -1,0 +1,134 @@
+{
+  "machine": {
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "python": "3.10.11",
+    "device": "CPU"
+  },
+  "scoring": {
+    "grid_dt_s": 0.01,
+    "collar_s": 0.25,
+    "overlaps_scored": true,
+    "speaker_mapping": "Hungarian optimal 1-to-1 assignment"
+  },
+  "config": {
+    "vad_threshold": 0.35,
+    "min_speech_s": 0.25,
+    "min_silence_s": 0.2,
+    "window_s": 1.5,
+    "hop_s": 0.75,
+    "min_window_s": 0.5,
+    "distance_threshold": 1.0,
+    "max_speakers": 12
+  },
+  "summary": {
+    "full_system": {
+      "missed_speech_pct": 21.56,
+      "false_alarm_pct": 5.53,
+      "speaker_confusion_pct": 17.49,
+      "total_der_pct": 44.58,
+      "ref_speech_s": 2789.23
+    },
+    "perfect_speech_boundaries": {
+      "missed_speech_pct": 11.83,
+      "false_alarm_pct": 0.02,
+      "speaker_confusion_pct": 23.28,
+      "total_der_pct": 35.14,
+      "ref_speech_s": 2789.23
+    }
+  },
+  "per_meeting_full": [
+    {
+      "meeting_id": "EN2002b",
+      "duration_s": 1786.8,
+      "true_speakers": 4,
+      "pred_speakers": 3,
+      "n_windows": 1606,
+      "cpu_time_s": 129.41,
+      "rtf": 0.0724,
+      "missed_speech_pct": 27.23,
+      "false_alarm_pct": 2.17,
+      "speaker_confusion_pct": 11.92,
+      "total_der_pct": 41.32,
+      "ref_speech_s": 1420.89,
+      "total_der_collar0_pct": 46.63
+    },
+    {
+      "meeting_id": "TS3003a",
+      "duration_s": 1505.6,
+      "true_speakers": 4,
+      "pred_speakers": 3,
+      "n_windows": 1002,
+      "cpu_time_s": 77.71,
+      "rtf": 0.0516,
+      "missed_speech_pct": 15.61,
+      "false_alarm_pct": 13.37,
+      "speaker_confusion_pct": 27.95,
+      "total_der_pct": 56.93,
+      "ref_speech_s": 854.6,
+      "total_der_collar0_pct": 61.81
+    },
+    {
+      "meeting_id": "IS1009a",
+      "duration_s": 839.0,
+      "true_speakers": 4,
+      "pred_speakers": 3,
+      "n_windows": 628,
+      "cpu_time_s": 50.5,
+      "rtf": 0.0602,
+      "missed_speech_pct": 15.77,
+      "false_alarm_pct": 1.77,
+      "speaker_confusion_pct": 15.49,
+      "total_der_pct": 33.03,
+      "ref_speech_s": 513.74,
+      "total_der_collar0_pct": 38.94
+    }
+  ],
+  "per_meeting_oracle": [
+    {
+      "meeting_id": "EN2002b",
+      "duration_s": 1786.8,
+      "true_speakers": 4,
+      "pred_speakers": 3,
+      "n_windows": 1842,
+      "cpu_time_s": 148.35,
+      "rtf": 0.083,
+      "missed_speech_pct": 19.72,
+      "false_alarm_pct": 0.01,
+      "speaker_confusion_pct": 15.01,
+      "total_der_pct": 34.74,
+      "ref_speech_s": 1420.89,
+      "total_der_collar0_pct": 40.17
+    },
+    {
+      "meeting_id": "TS3003a",
+      "duration_s": 1505.6,
+      "true_speakers": 4,
+      "pred_speakers": 3,
+      "n_windows": 1182,
+      "cpu_time_s": 95.14,
+      "rtf": 0.0632,
+      "missed_speech_pct": 1.52,
+      "false_alarm_pct": 0.06,
+      "speaker_confusion_pct": 41.67,
+      "total_der_pct": 43.25,
+      "ref_speech_s": 854.6,
+      "total_der_collar0_pct": 46.19
+    },
+    {
+      "meeting_id": "IS1009a",
+      "duration_s": 839.0,
+      "true_speakers": 4,
+      "pred_speakers": 2,
+      "n_windows": 735,
+      "cpu_time_s": 58.76,
+      "rtf": 0.07,
+      "missed_speech_pct": 7.19,
+      "false_alarm_pct": 0.0,
+      "speaker_confusion_pct": 15.56,
+      "total_der_pct": 22.75,
+      "ref_speech_s": 513.74,
+      "total_der_collar0_pct": 29.62
+    }
+  ]
+}

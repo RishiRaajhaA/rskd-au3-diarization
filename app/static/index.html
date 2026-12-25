@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AU-3 · Who Spoke When</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --border: #1f2937;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --error-bg: #3f1d24;
+      --error-text: #fda4af;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .container { max-width: 1020px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 18px; flex-wrap: wrap; gap: 10px; }
+    h1 { margin: 0; font-size: 1.45rem; }
+    .badge { font-size: 0.8rem; color: var(--muted); background: var(--panel); border: 1px solid var(--border); padding: 4px 10px; border-radius: 999px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    button {
+      background: var(--accent);
+      color: #082f49;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #1f2937;
+      color: var(--text);
+      border: 1px solid #374151;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .progress-wrap {
+      margin-top: 12px;
+      display: none;
+    }
+    .progress-bar-bg {
+      width: 100%;
+      height: 10px;
+      background: #1f2937;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+    .error-box {
+      display: none;
+      background: var(--error-bg);
+      color: var(--error-text);
+      border: 1px solid #881337;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-top: 12px;
+    }
+    .timeline-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+    .spk-row {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .spk-label { font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
+    .track {
+      position: relative;
+      height: 30px;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .seg {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      border-radius: 4px;
+      cursor: pointer;
+      opacity: 0.88;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .seg:hover { opacity: 1; outline: 2px solid #fff; z-index: 2; }
+    .seg.active { opacity: 1; outline: 2px solid #fde047; z-index: 3; }
+    .axis {
+      display: flex;
+      justify-content: space-between;
+      margin-left: 130px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    audio { width: 100%; margin-top: 12px; }
+    .hint { font-size: 0.85rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>AU-3 · Who Spoke When (Single Distant Mic)</h1>
+      <span id="healthBadge" class="badge">Checking service…</span>
+    </header>
+
+    <div class="card">
+      <div class="row">
+        <input id="fileInput" type="file" accept="audio/*,.wav,.flac,.ogg,.mp3" />
+        <button id="uploadBtn" onclick="submitSelectedFile()">Diarize Recording</button>
+        <span id="sampleBtns" class="row"></span>
+      </div>
+      <div class="hint" style="margin-top: 8px;">
+        Upload an audio recording up to 3 minutes (WAV/FLAC/OGG). Click any coloured segment below to play it.
+      </div>
+
+      <div id="progressWrap" class="progress-wrap">
+        <div id="progressText" class="hint">Starting…</div>
+        <div class="progress-bar-bg"><div id="progressFill" class="progress-bar-fill"></div></div>
+      </div>
+
+      <div id="errorBox" class="error-box"></div>
+    </div>
+
+    <div class="card" id="resultCard" style="display:none;">
+      <div class="timeline-header">
+        <strong id="summaryText">Timeline</strong>
+        <span id="nowPlaying" class="hint">Click a segment to play</span>
+      </div>
+      <div id="timelineRows"></div>
+      <div id="timeAxis" class="axis"></div>
+      <audio id="audioPlayer" controls></audio>
+    </div>
+  </div>
+
+  <script>
+    const PALETTE = ["#3b82f6", "#ef4444", "#22c55e", "#f59e0b", "#a855f7", "#06b6d4", "#ec4899", "#84cc16"];
+    let currentStopTime = null;
+    let pollTimer = null;
+
+    async function loadHealth() {
+      const badge = document.getElementById("healthBadge");
+      try {
+        const res = await fetch("/health");
+        const data = await res.json();
+        badge.textContent = data.ready
+          ? `Ready (${data.models.vad} + ECAPA)`
+          : `Status: ${data.status}`;
+      } catch {
+        badge.textContent = "Service unreachable";
+      }
+    }
+
+    async function loadSamples() {
+      try {
+        const res = await fetch("/samples");
+        const data = await res.json();
+        const container = document.getElementById("sampleBtns");
+        container.innerHTML = "";
+        for (const name of data.samples || []) {
+          const btn = document.createElement("button");
+          btn.className = "secondary";
+          btn.textContent = `Try ${name}`;
+          btn.onclick = () => runSample(name);
+          container.appendChild(btn);
+        }
+      } catch {}
+    }
+
+    function showError(msg) {
+      const box = document.getElementById("errorBox");
+      box.textContent = msg;
+      box.style.display = "block";
+    }
+
+    function clearError() {
+      const box = document.getElementById("errorBox");
+      box.style.display = "none";
+      box.textContent = "";
+    }
+
+    function setProgress(pct, text) {
+      const wrap = document.getElementById("progressWrap");
+      wrap.style.display = "block";
+      document.getElementById("progressFill").style.width = `${pct}%`;
+      document.getElementById("progressText").textContent = `${text} (${pct}%)`;
+    }
+
+    function setBusy(busy) {
+      document.getElementById("uploadBtn").disabled = busy;
+      for (const b of document.querySelectorAll("#sampleBtns button")) b.disabled = busy;
+    }
+
+    async function submitSelectedFile() {
+      const input = document.getElementById("fileInput");
+      if (!input.files || !input.files[0]) {
+        showError("Please choose an audio file first.");
+        return;
+      }
+      await startDiarization(input.files[0]);
+    }
+
+    async function runSample(name) {
+      clearError();
+      setBusy(true);
+      setProgress(2, `Fetching sample ${name}`);
+      try {
+        const res = await fetch(`/samples/${encodeURIComponent(name)}`);
+        if (!res.ok) throw new Error("Failed to load sample audio.");
+        const blob = await res.blob();
+        const file = new File([blob], name, { type: "audio/wav" });
+        await startDiarization(file);
+      } catch (err) {
+        showError(err.message);
+        setBusy(false);
+      }
+    }
+
+    async function startDiarization(file) {
+      clearError();
+      if (pollTimer) clearInterval(pollTimer);
+      setBusy(true);
+      setProgress(3, "Uploading audio");
+
+      const player = document.getElementById("audioPlayer");
+      player.src = URL.createObjectURL(file);
+
+      const form = new FormData();
+      form.append("file", file);
+
+      try {
+        const res = await fetch("/diarize", { method: "POST", body: form });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || `Upload rejected (HTTP ${res.status})`);
+        }
+        pollJob(data.job_id);
+      } catch (err) {
+        showError(err.message);
+        document.getElementById("progressWrap").style.display = "none";
+        setBusy(false);
+      }
+    }
+
+    function pollJob(jobId) {
+      pollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`/diarize/${jobId}`);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || "Job status error");
+
+          setProgress(data.progress || 0, data.stage || data.status);
+          if (data.status === "done") {
+            clearInterval(pollTimer);
+            setBusy(false);
+            renderTimeline(data);
+          } else if (data.status === "failed") {
+            clearInterval(pollTimer);
+            setBusy(false);
+            showError(data.error || "Processing failed.");
+          }
+        } catch (err) {
+          clearInterval(pollTimer);
+          setBusy(false);
+          showError(err.message);
+        }
+      }, 600);
+    }
+
+    function fmtTime(s) {
+      const m = Math.floor(s / 60);
+      const rem = (s % 60).toFixed(1).padStart(4, "0");
+      return `${m}:${rem}`;
+    }
+
+    function renderTimeline(data) {
+      const card = document.getElementById("resultCard");
+      const rowsEl = document.getElementById("timelineRows");
+      const axisEl = document.getElementById("timeAxis");
+      const dur = data.duration_s || 1;
+      const segs = data.segments || [];
+
+      card.style.display = "block";
+      document.getElementById("summaryText").textContent =
+        `Detected ${data.n_speakers} speaker(s) across ${segs.length} segment(s) (${dur.toFixed(1)}s)`;
+
+      const speakers = [...new Set(segs.map(s => s.speaker))];
+      rowsEl.innerHTML = "";
+
+      if (speakers.length === 0) {
+        rowsEl.innerHTML = `<div class="hint">No speech detected in this recording.</div>`;
+        axisEl.innerHTML = "";
+        return;
+      }
+
+      speakers.forEach((spk, idx) => {
+        const color = PALETTE[idx % PALETTE.length];
+        const row = document.createElement("div");
+        row.className = "spk-row";
+
+        const lbl = document.createElement("div");
+        lbl.className = "spk-label";
+        lbl.style.color = color;
+        lbl.textContent = spk;
+
+        const track = document.createElement("div");
+        track.className = "track";
+
+        for (const seg of segs.filter(s => s.speaker === spk)) {
+          const block = document.createElement("div");
+          block.className = "seg";
+          block.style.background = color;
+          block.style.left = `${(seg.start / dur) * 100}%`;
+          block.style.width = `${Math.max(0.4, ((seg.end - seg.start) / dur) * 100)}%`;
+          block.title = `${spk}: ${fmtTime(seg.start)} – ${fmtTime(seg.end)}`;
+          block.onclick = () => playSegment(seg, block);
+          track.appendChild(block);
+        }
+
+        row.appendChild(lbl);
+        row.appendChild(track);
+        rowsEl.appendChild(row);
+      });
+
+      axisEl.innerHTML = `<span>0:00</span><span>${fmtTime(dur * 0.25)}</span><span>${fmtTime(dur * 0.5)}</span><span>${fmtTime(dur * 0.75)}</span><span>${fmtTime(dur)}</span>`;
+    }
+
+    function playSegment(seg, el) {
+      for (const node of document.querySelectorAll(".seg.active")) node.classList.remove("active");
+      el.classList.add("active");
+      const player = document.getElementById("audioPlayer");
+      currentStopTime = seg.end;
+      player.currentTime = seg.start;
+      player.play();
+      document.getElementById("nowPlaying").textContent =
+        `Playing ${seg.speaker} (${fmtTime(seg.start)} – ${fmtTime(seg.end)})`;
+    }
+
+    document.getElementById("audioPlayer").addEventListener("timeupdate", (e) => {
+      if (currentStopTime !== null && e.target.currentTime >= currentStopTime) {
+        e.target.pause();
+        currentStopTime = null;
+      }
+    });
+
+    loadHealth();
+    loadSamples();
+  </script>
+</body>
+</html>

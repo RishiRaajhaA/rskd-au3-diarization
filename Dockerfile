@@ -11,8 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-# Install CPU-only PyTorch & torchaudio first to avoid multi-GB CUDA dependencies
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+# Upgrade pip so PEP 503 wheel metadata casing (e.g. typing_extensions, Jinja2) is accepted,
+# then install CPU-only PyTorch & torchaudio to avoid multi-GB CUDA dependencies
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
     torch torchaudio
 
 COPY requirements.txt .

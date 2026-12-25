@@ -1,0 +1,10 @@
+{
+  "vad_threshold": 0.35,
+  "min_speech_s": 0.25,
+  "min_silence_s": 0.2,
+  "window_s": 1.5,
+  "hop_s": 0.75,
+  "min_window_s": 0.5,
+  "distance_threshold": 1.0,
+  "max_speakers": 12
+}

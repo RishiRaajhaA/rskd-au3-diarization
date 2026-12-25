@@ -46,38 +46,42 @@ class EcapaEmbedder:
         audio: np.ndarray,
         windows: list[tuple[float, float]],
         sr: int = 16000,
-        batch_size: int = 32,
+        batch_size: int = 64,
     ) -> np.ndarray:
-        """Extract L2-normalized 192-d ECAPA embeddings for a list of (start_s, end_s) windows."""
+        """Extract L2-normalized 192-d ECAPA embeddings using length-sorted padded batches."""
         if not windows:
             return np.zeros((0, 192), dtype=np.float32)
 
-        # Group by exact sample length so equal-length windows batch without padding distortion
-        samples = [
-            audio[max(0, int(round(s * sr))) : min(len(audio), int(round(e * sr)))]
-            for s, e in windows
-        ]
-        max_len = max(len(x) for x in samples)
-        embs = np.zeros((len(samples), 192), dtype=np.float32)
+        samples = []
+        valid_indices = []
+        for idx, (s, e) in enumerate(windows):
+            i0 = max(0, int(round(s * sr)))
+            i1 = min(len(audio), int(round(e * sr)))
+            if i1 - i0 >= 400:  # >= 25 ms
+                samples.append(audio[i0:i1])
+                valid_indices.append(idx)
 
-        # Bucket by length for clean batching (most windows share identical window_s length)
-        by_len: dict[int, list[int]] = {}
-        for idx, wav in enumerate(samples):
-            by_len.setdefault(len(wav), []).append(idx)
+        embs = np.zeros((len(windows), 192), dtype=np.float32)
+        if not samples:
+            return embs
 
-        for length, idxs in by_len.items():
-            if length < 400:  # < 25 ms cannot form STFT window
-                continue
-            for b0 in range(0, len(idxs), batch_size):
-                batch_idxs = idxs[b0 : b0 + batch_size]
-                batch_arr = np.stack([samples[i] for i in batch_idxs], axis=0)
-                wav_tensor = torch.from_numpy(batch_arr.astype(np.float32)).to(self.device)
-                vec = self.classifier.encode_batch(wav_tensor)  # (B, 1, 192)
-                vec_np = vec.squeeze(1).cpu().numpy().astype(np.float32)
-                # L2 normalize
-                norms = np.linalg.norm(vec_np, axis=1, keepdims=True)
-                vec_np = vec_np / np.maximum(norms, 1e-8)
-                for local_i, orig_i in enumerate(batch_idxs):
-                    embs[orig_i] = vec_np[local_i]
+        # Sort by length so padded mini-batches minimize wasted compute
+        order = sorted(range(len(samples)), key=lambda i: len(samples[i]))
+        for b0 in range(0, len(order), batch_size):
+            batch_pos = order[b0 : b0 + batch_size]
+            lengths = [len(samples[p]) for p in batch_pos]
+            max_len = max(lengths)
+            batch_arr = np.zeros((len(batch_pos), max_len), dtype=np.float32)
+            for r, p in enumerate(batch_pos):
+                batch_arr[r, : lengths[r]] = samples[p]
+
+            wav_tensor = torch.from_numpy(batch_arr).to(self.device)
+            wav_lens = torch.tensor([l / max_len for l in lengths], dtype=torch.float32, device=self.device)
+            vec = self.classifier.encode_batch(wav_tensor, wav_lens=wav_lens)  # (B, 1, 192)
+            vec_np = vec.squeeze(1).cpu().numpy().astype(np.float32)
+            norms = np.linalg.norm(vec_np, axis=1, keepdims=True)
+            vec_np = vec_np / np.maximum(norms, 1e-8)
+            for r, p in enumerate(batch_pos):
+                embs[valid_indices[p]] = vec_np[r]
 
         return embs

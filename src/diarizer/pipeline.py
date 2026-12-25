@@ -103,7 +103,7 @@ class DiarizationPipeline:
             return DiarizationOutput(segments=[], speech_intervals=speech_intervals, n_windows=0, n_speakers=0)
 
         report(55, f"Extracting ECAPA speaker embeddings ({len(windows)} windows)")
-        embeddings = self.embedder.encode_windows(audio, windows, sr=sr, batch_size=32)
+        embeddings = self.embedder.encode_windows(audio, windows, sr=sr, batch_size=64)
 
         report(85, "Clustering speakers")
         labels = cluster_embeddings(

@@ -28,22 +28,30 @@ def slice_speech_windows(
         while t + window_s <= end + 1e-6:
             windows.append((t, min(end, t + window_s)))
             t += hop_s
-        # Cover trailing tail if significant speech remains uncovered
         if windows and (end - windows[-1][1]) >= min_window_s:
             windows.append((max(start, end - window_s), end))
     return windows
 
 
+def _center_and_normalize(embeddings: np.ndarray) -> np.ndarray:
+    """Subtract recording-level mean vector (removes room/mic channel bias) and L2-normalize."""
+    if len(embeddings) <= 2:
+        return embeddings
+    centered = embeddings - embeddings.mean(axis=0, keepdims=True)
+    norms = np.linalg.norm(centered, axis=1, keepdims=True)
+    return centered / np.maximum(norms, 1e-8)
+
+
 def cluster_embeddings(
     embeddings: np.ndarray,
-    distance_threshold: float = 0.65,
+    distance_threshold: float = 0.92,
     max_speakers: int = 12,
+    center_embeddings: bool = True,
 ) -> np.ndarray:
-    """Cluster L2-normalized embeddings without knowing the speaker count beforehand.
+    """Cluster embeddings without knowing the speaker count beforehand.
 
-    Uses Agglomerative Clustering with average linkage on cosine distance (1 - cos_sim).
-    A single threshold handles k=1 naturally (when all distances < threshold) and scales
-    to arbitrary numbers of speakers up to max_speakers.
+    Uses recording-mean centering + Agglomerative Clustering with average linkage
+    on cosine distance (1 - cos_sim).
     """
     n = len(embeddings)
     if n == 0:
@@ -51,8 +59,14 @@ def cluster_embeddings(
     if n == 1:
         return np.zeros(1, dtype=int)
 
-    # Cosine similarity & distance matrix
-    sim = np.clip(embeddings @ embeddings.T, -1.0, 1.0)
+    # Check raw similarity first so a single-speaker recording isn't split by centering
+    raw_sim = np.clip(embeddings @ embeddings.T, -1.0, 1.0)
+    raw_dist = np.clip(1.0 - raw_sim, 0.0, 2.0)
+    if float(np.percentile(raw_dist, 90)) < 0.45:
+        return np.zeros(n, dtype=int)
+
+    emb = _center_and_normalize(embeddings) if center_embeddings else embeddings
+    sim = np.clip(emb @ emb.T, -1.0, 1.0)
     dist = np.clip(1.0 - sim, 0.0, 2.0)
     np.fill_diagonal(dist, 0.0)
 
@@ -64,8 +78,7 @@ def cluster_embeddings(
     )
     labels = clustering.fit_predict(dist)
 
-    # Guard against over-fragmentation into > max_speakers tiny clusters
-    unique, counts = np.unique(labels, return_counts=True)
+    unique = np.unique(labels)
     if len(unique) > max_speakers:
         clustering = AgglomerativeClustering(
             n_clusters=max_speakers,
@@ -74,7 +87,7 @@ def cluster_embeddings(
         )
         labels = clustering.fit_predict(dist)
 
-    # Relabel clusters cleanly in order of first appearance: 0, 1, 2, ...
+    # Relabel clusters in order of first appearance: 0, 1, 2, ...
     remap = {}
     out = np.zeros_like(labels)
     for i, lbl in enumerate(labels):
@@ -99,7 +112,6 @@ def windows_to_segments(
     n_frames = max(1, int(np.ceil(duration / frame_hop_s)))
     n_clusters = int(labels.max()) + 1
 
-    # Accumulate triangular window weights per cluster at 10ms resolution
     votes = np.zeros((n_clusters, n_frames), dtype=np.float32)
     for (ws, we), lbl in zip(windows, labels):
         i0 = max(0, int(np.floor(ws / frame_hop_s)))
@@ -107,11 +119,9 @@ def windows_to_segments(
         if i1 <= i0:
             continue
         length = i1 - i0
-        # Center-weighted triangular window reduces boundary bleed
         tri = 1.0 - np.abs(np.linspace(-1.0, 1.0, length)) * 0.5
         votes[lbl, i0:i1] += tri.astype(np.float32)
 
-    # Active mask only inside detected speech intervals
     speech_mask = np.zeros(n_frames, dtype=bool)
     for s, e in speech_intervals:
         i0 = max(0, int(np.floor(s / frame_hop_s)))
@@ -124,16 +134,13 @@ def windows_to_segments(
     active_with_vote = speech_mask & has_vote
     frame_spk[active_with_vote] = np.argmax(votes[:, active_with_vote], axis=0)
 
-    # Fill tiny uncovered speech gaps (< min_window_s) inside speech_mask via nearest valid speaker
     uncovered = speech_mask & ~has_vote
     if np.any(uncovered) and np.any(active_with_vote):
         valid_idx = np.where(active_with_vote)[0]
         unc_idx = np.where(uncovered)[0]
-        nearest = np.searchsorted(valid_idx, unc_idx)
-        nearest = np.clip(nearest, 0, len(valid_idx) - 1)
+        nearest = np.clip(np.searchsorted(valid_idx, unc_idx), 0, len(valid_idx) - 1)
         frame_spk[unc_idx] = frame_spk[valid_idx[nearest]]
 
-    # Convert frame speaker sequence into contiguous segments
     raw_segs: List[Segment] = []
     i = 0
     while i < n_frames:
@@ -147,7 +154,6 @@ def windows_to_segments(
         else:
             i += 1
 
-    # Merge tiny speaker flips (< min_turn_s) into neighboring turns if adjacent, or drop
     merged: List[Segment] = []
     for seg in raw_segs:
         if (seg.end - seg.start) < min_turn_s:
@@ -159,7 +165,6 @@ def windows_to_segments(
         else:
             merged.append(seg)
 
-    # Renumber speakers cleanly in chronological order of appearance
     seen = {}
     final_segs: List[Segment] = []
     for seg in merged:

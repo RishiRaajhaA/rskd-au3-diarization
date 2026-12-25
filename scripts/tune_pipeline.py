@@ -27,7 +27,19 @@ def main():
     embedder = EcapaEmbedder(device="cpu")
 
     dev_meetings = [load_parquet_meeting(VAL_PARQUET, idx) for idx in VAL_DEV_INDICES]
-    print(f"Tuning on dev-val meetings: {[m.meeting_id for m in dev_meetings]} (vad_thresh={vad_thresh})")
+    # Use first 12 minutes of each dev-val meeting so tuning sweep finishes in ~1-2 min on CPU
+    # (still > 24 min of unseen-speaker multi-party speech across 2 distinct meetings)
+    max_tune_s = 12 * 60.0
+    for m in dev_meetings:
+        if m.duration > max_tune_s:
+            m.audio = m.audio[: int(max_tune_s * m.sr)]
+            m.duration = max_tune_s
+            m.segments = [s for s in m.segments if s.start < max_tune_s]
+            for s in m.segments:
+                if s.end > max_tune_s:
+                    s.end = max_tune_s
+
+    print(f"Tuning on dev-val meetings (12-min slices): {[m.meeting_id for m in dev_meetings]} (vad_thresh={vad_thresh})")
 
     # Run TinyVAD once per dev meeting
     speech_by_meeting = []
@@ -37,11 +49,9 @@ def main():
         speech_by_meeting.append(intervals)
 
     window_configs = [
-        (1.25, 0.625),
         (1.50, 0.750),
-        (2.00, 1.000),
     ]
-    dist_thresholds = [0.55, 0.60, 0.65, 0.70, 0.75, 0.80]
+    dist_thresholds = [0.96, 0.98, 0.99, 1.00, 1.01, 1.02, 1.03]
 
     trials = []
     best_trial = None
@@ -50,8 +60,10 @@ def main():
         # Extract embeddings once per (win_s, hop_s)
         cached = []
         for m, intervals in zip(dev_meetings, speech_by_meeting):
+            t_enc = time.time()
             wins = slice_speech_windows(intervals, window_s=win_s, hop_s=hop_s, min_window_s=0.50)
-            embs = embedder.encode_windows(m.audio, wins, sr=m.sr, batch_size=32)
+            embs = embedder.encode_windows(m.audio, wins, sr=m.sr, batch_size=64)
+            print(f"  Encoded {m.meeting_id} (win={win_s}s): {len(wins)} windows in {time.time() - t_enc:.1f}s")
             cached.append((m, intervals, wins, embs))
 
         for d_th in dist_thresholds:
